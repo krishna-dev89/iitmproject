@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ChangeEvent } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { Activity, ArrowDownToLine, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Download, Droplets, Gauge, Play, Plus, Radio, RotateCcw, Search, Send, ShieldCheck, TicketCheck, TriangleAlert, Waves, X, Zap } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowUpRight, Bell, Check, ChevronDown, CircleAlert, Download, Droplets, Gauge, History, Play, Plus, Radio, RotateCcw, Search, Send, ShieldCheck, TicketCheck, TriangleAlert, Waves, X, Zap } from "lucide-react";
 import type { DailyBalance, Ticket, Role, WaterReading } from "./types";
 
 const blockIds = ["A", "B", "C", "D"] as const;
@@ -47,22 +47,17 @@ function App() {
   const [role, setRole] = useState<Role>(() => loadLocal("waterworks.role", "MAINTENANCE"));
   const [readings, setReadings] = useState<WaterReading[]>(demoReadings);
   const [balance] = useState<DailyBalance>(demoBalance);
-  const [tickets, setTickets] = useState<Ticket[]>(() => loadLocal("waterworks.tickets", demoTickets));
+  const [tickets, setTickets] = useState<Ticket[]>(() => loadLocal("waterworks.tickets", demoTickets).filter((ticket) => !ticket.ticketId.startsWith("WT-AUTO-")));
   const [scenario, setScenario] = useState<Scenario | null>(null);
   const [drillRunning, setDrillRunning] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [activeTab, setActiveTab] = useState<"overview" | "tickets">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "tickets" | "history">("overview");
   const [showComplaint, setShowComplaint] = useState(false);
   const [ticketFilter, setTicketFilter] = useState<"ALL" | Ticket["status"]>("ALL");
   const [ticketSearch, setTicketSearch] = useState("");
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">("default");
   const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
 
   useEffect(() => { localStorage.setItem("waterworks.role", JSON.stringify(role)); }, [role]);
-  useEffect(() => {
-    if (!("Notification" in window)) { setNotificationPermission("unsupported"); return; }
-    setNotificationPermission(Notification.permission);
-  }, []);
   useEffect(() => {
     const captureInstallPrompt = (event: Event) => {
       event.preventDefault();
@@ -111,7 +106,9 @@ function App() {
 
   const isResident = role === "RESIDENT";
   const visibleTickets = tickets.filter((ticket) => {
-    if (isResident ? ticket.residentUid !== "resident-demo" : ticket.status === "CLOSED") return false;
+    if (isResident && ticket.residentUid !== "resident-demo") return false;
+    const isHistoryTicket = ticket.status === "RESOLVED" || ticket.status === "CLOSED";
+    if (activeTab === "history" ? !isHistoryTicket : activeTab === "tickets" && isHistoryTicket) return false;
     if (ticketFilter !== "ALL" && ticket.status !== ticketFilter) return false;
     const needle = ticketSearch.trim().toLowerCase();
     if (!needle) return true;
@@ -119,6 +116,7 @@ function App() {
   });
   const monthTankersAvoided = balance.tankersAvoided;
   const title = isResident ? "Resident view" : role === "SUPERVISOR" ? "Operations overview" : "Maintenance desk";
+  const ticketFilters = activeTab === "history" ? ["ALL", "RESOLVED", "CLOSED"] as const : ["ALL", "OPEN", "ASSIGNED"] as const;
   const todaySavings = balance?.costSavedInr ?? 0;
   const inflowLiters = balance?.inflowLiters ?? 0;
   const usedLiters = balance?.distributedLiters ?? 0;
@@ -133,6 +131,7 @@ function App() {
     const now = Date.now();
     setTickets((current) => [{ ticketId: `WT-${String(now).slice(-6)}`, residentUid: "resident-demo", flatNo: "302", block: "B", issueType, description, status: "OPEN", priority: "NORMAL", assignedStaff: null, createdAt: now, SLA_deadline: now + 2 * 60 * 60_000, residentFeedbackRating: null, photoPaths: [] }, ...current]);
     setActiveTab("tickets");
+    setTicketFilter("ALL");
   };
   const runScenario = (type: ScenarioType) => {
     const blockByType: Record<ScenarioType, Scenario["block"]> = {
@@ -175,7 +174,8 @@ function App() {
       <div className="side-section-label">WORKSPACE</div>
       <nav className="side-nav" aria-label="Main navigation">
         <button className={activeTab === "overview" ? "nav-item selected" : "nav-item"} onClick={() => setActiveTab("overview")}><Gauge size={17} /> Overview</button>
-        <button className={activeTab === "tickets" ? "nav-item selected" : "nav-item"} onClick={() => setActiveTab("tickets")}><TicketCheck size={17} /> {isResident ? "My complaints" : "Job queue"}<span className="nav-count">{tickets.filter((item) => item.status !== "CLOSED").length}</span></button>
+        <button className={activeTab === "tickets" ? "nav-item selected" : "nav-item"} onClick={() => { setActiveTab("tickets"); setTicketFilter("ALL"); }}><TicketCheck size={17} /> {isResident ? "My complaints" : "Job queue"}<span className="nav-count">{tickets.filter((item) => item.status === "OPEN" || item.status === "ASSIGNED").length}</span></button>
+        <button className={activeTab === "history" ? "nav-item selected" : "nav-item"} onClick={() => { setActiveTab("history"); setTicketFilter("ALL"); }}><History size={17} /> History<span className="nav-count">{tickets.filter((item) => item.status === "RESOLVED" || item.status === "CLOSED").length}</span></button>
       </nav>
       <div className="sidebar-bottom">
         <div className="privacy-note"><ShieldCheck size={17} /><span><b>Shared meters only</b><small>No inside-flat monitoring</small></span></div>
@@ -184,23 +184,24 @@ function App() {
     </aside>
 
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumb">COMMUNITY SYSTEM <span>/</span> {title.toUpperCase()}</div><div className="topbar-right"><span className="system-health"><span className="live-dot" /> ALL SHARED POINTS LIVE</span><button className="header-icon-button" aria-label="Enable alert notifications" title="Enable alert notifications" onClick={async () => { if (!("Notification" in window) || notificationPermission === "unsupported") return; const permission = await Notification.requestPermission(); setNotificationPermission(permission); }}><Bell size={15} /><i className={notificationPermission === "granted" ? "enabled" : ""} /></button>{installPrompt && <button className="header-install-button" onClick={async () => { await installPrompt.prompt(); setInstallPrompt(null); }}><Download size={13} /> Install</button>}<span className="top-date">{new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</span></div></header>
+      <header className="topbar"><div className="breadcrumb">COMMUNITY SYSTEM <span>/</span> {title.toUpperCase()}</div><div className="topbar-right"><span className="demo-mode-label"><Bell size={12} /> DEMO / NO LIVE DATA</span>{installPrompt && <button className="header-install-button" onClick={async () => { await installPrompt.prompt(); setInstallPrompt(null); }}><Download size={13} /> Install</button>}<span className="top-date">{new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</span></div></header>
       <div className="page-content">
-        <section className="page-heading"><div><p className="eyebrow">WATER / OPERATIONS</p><h1>{activeTab === "tickets" ? (isResident ? "Your complaints" : "Service queue") : isResident ? "Your community, in flow." : "Water system overview."}</h1><p className="heading-sub">{activeTab === "tickets" ? "Keep every water issue moving toward a fix." : "Shared infrastructure across Blocks A, B, C and D."}</p></div>
+        <section className="page-heading"><div><p className="eyebrow">WATER / OPERATIONS</p><h1>{activeTab === "tickets" ? (isResident ? "Your complaints" : "Service queue") : activeTab === "history" ? "Ticket history" : isResident ? "Your community, in flow." : "Water system overview."}</h1><p className="heading-sub">{activeTab === "tickets" ? "Keep every water issue moving toward a fix." : activeTab === "history" ? "Resolved and closed tickets, in one place." : "Shared infrastructure across Blocks A, B, C and D."}</p></div>
           {isResident && <button className="button button-dark" onClick={() => setShowComplaint(true)}><Plus size={17} /> Raise complaint</button>}
         </section>
+        <div className="prototype-notice" role="note"><strong>Prototype / simulated data</strong><span>Sample readings and tickets only. No meters, gateway, Firebase feed, SMS, or staff alerts are connected.</span></div>
         {actionError && <div className="inline-error" role="alert"><CircleAlert size={16} /> {actionError}<button onClick={() => setActionError("")} aria-label="Dismiss"><X size={15} /></button></div>}
 
         {activeTab === "overview" && <>
-          <SolutionSpotlight scenario={scenario} ticket={scenario ? tickets.find((ticket) => ticket.ticketId === scenario.ticketId) : undefined} drillRunning={drillRunning} onRunScenario={runScenario} onStartDrill={() => scenario && setDrillRunning(true)} onReset={() => { setScenario(null); setDrillRunning(false); setReadings(demoReadings); }} onOpenTicket={() => setActiveTab("tickets")} />
+          <SolutionSpotlight scenario={scenario} ticket={scenario ? tickets.find((ticket) => ticket.ticketId === scenario.ticketId) : undefined} drillRunning={drillRunning} onRunScenario={runScenario} onStartDrill={() => scenario && setDrillRunning(true)} onReset={() => { setScenario(null); setDrillRunning(false); setReadings(demoReadings); }} onOpenTicket={() => { setActiveTab("tickets"); setTicketFilter("ALL"); }} />
           <WhatIfPrivacyCard />
           <Infrastructure3D readings={readings} scenario={scenario} />
           <section className="stat-grid" aria-label="Daily water summary">
-            <article className="stat-card balance-card"><div className="stat-top"><span>SAVED / LAST COMPLETE DAY</span><span className="stat-icon aqua"><ArrowDownToLine size={17} /></span></div><div className="stat-value">{inr.format(todaySavings)}</div><div className="stat-foot"><span className="up-mark"><ArrowUpRight size={14} /></span>Estimated against configured tanker baseline</div><div className="balance-gauge" role="img" aria-label={`Inflow ${Math.round(inflowLiters)} liters, used ${Math.round(usedLiters)} liters, estimated loss ${Math.round(lostLiters)} liters`}><span className="gauge-used" style={{ width: `${usedWidth}%` }} /><span className="gauge-lost" style={{ width: `${lostWidth}%` }} /><span className="gauge-stored" style={{ width: `${storedWidth}%` }} /></div><div className="gauge-legend"><span><i className="legend-inflow" /> In {Math.round(inflowLiters).toLocaleString("en-IN")} L</span><span><i className="legend-used" /> Used {Math.round(usedLiters).toLocaleString("en-IN")} L</span><span><i className="legend-lost" /> Lost {Math.round(lostLiters).toLocaleString("en-IN")} L</span></div><div className="bar-caption"><span>Hardware recovery</span><b>{(balance?.paybackProgressPercent ?? 0).toFixed(1)}%</b><span className="month-avoided">{monthTankersAvoided} avoided this month</span></div></article>
-            <article className="stat-card"><div className="stat-top"><span>WATER IN / LAST DAY</span><span className="stat-icon green"><ArrowDownToLine size={17} /></span></div><div className="stat-value">{Math.round(inflowLiters).toLocaleString("en-IN")}<small> L</small></div><div className="stat-foot">Tanker inlet, shared meter</div><div className="stat-rule"><span style={{ width: `${Math.min(100, Math.round(inflowLiters / 240000 * 100))}%` }} /></div></article>
-            <article className="stat-card"><div className="stat-top"><span>ESTIMATED LOSS</span><span className="stat-icon coral"><Activity size={17} /></span></div><div className="stat-value">{Math.round(balance?.estimatedLossLiters ?? 0).toLocaleString("en-IN")}<small> L</small></div><div className="stat-foot"><span className="loss-rate">{balance?.inflowLiters ? `${((balance.estimatedLossLiters / balance.inflowLiters) * 100).toFixed(1)}%` : "—"}</span> of measured inflow</div><div className="stat-rule loss-rule"><span style={{ width: `${Math.min(100, balance?.inflowLiters ? balance.estimatedLossLiters / balance.inflowLiters * 100 : 0)}%` }} /></div></article>
+            <article className="stat-card balance-card"><div className="stat-top"><span>ILLUSTRATIVE WATER BALANCE</span><span className="stat-icon aqua"><ArrowDownToLine size={17} /></span></div><div className="stat-value">{inr.format(todaySavings)}</div><div className="stat-foot"><span className="up-mark"><ArrowUpRight size={14} /></span>Sample estimate; not calculated from live readings</div><div className="balance-gauge" role="img" aria-label={`Sample inflow ${Math.round(inflowLiters)} liters, used ${Math.round(usedLiters)} liters, estimated loss ${Math.round(lostLiters)} liters`}><span className="gauge-used" style={{ width: `${usedWidth}%` }} /><span className="gauge-lost" style={{ width: `${lostWidth}%` }} /><span className="gauge-stored" style={{ width: `${storedWidth}%` }} /></div><div className="gauge-legend"><span><i className="legend-inflow" /> In {Math.round(inflowLiters).toLocaleString("en-IN")} L</span><span><i className="legend-used" /> Used {Math.round(usedLiters).toLocaleString("en-IN")} L</span><span><i className="legend-lost" /> Lost {Math.round(lostLiters).toLocaleString("en-IN")} L</span></div><div className="bar-caption"><span>Illustrative payback</span><b>{(balance?.paybackProgressPercent ?? 0).toFixed(1)}%</b><span className="month-avoided">{monthTankersAvoided} sample avoided</span></div></article>
+            <article className="stat-card"><div className="stat-top"><span>SAMPLE WATER IN / DAY</span><span className="stat-icon green"><ArrowDownToLine size={17} /></span></div><div className="stat-value">{Math.round(inflowLiters).toLocaleString("en-IN")}<small> L</small></div><div className="stat-foot">Illustrative tanker inlet reading</div><div className="stat-rule"><span style={{ width: `${Math.min(100, Math.round(inflowLiters / 240000 * 100))}%` }} /></div></article>
+            <article className="stat-card"><div className="stat-top"><span>SAMPLE ESTIMATED LOSS</span><span className="stat-icon coral"><Activity size={17} /></span></div><div className="stat-value">{Math.round(balance?.estimatedLossLiters ?? 0).toLocaleString("en-IN")}<small> L</small></div><div className="stat-foot"><span className="loss-rate">{balance?.inflowLiters ? `${((balance.estimatedLossLiters / balance.inflowLiters) * 100).toFixed(1)}%` : "—"}</span> illustrative balance difference</div><div className="stat-rule loss-rule"><span style={{ width: `${Math.min(100, balance?.inflowLiters ? balance.estimatedLossLiters / balance.inflowLiters * 100 : 0)}%` }} /></div></article>
           </section>
-          <div className="section-heading"><div><span className="section-index">01</span><h2>Live tank status</h2></div><span className="section-meta"><span className="live-dot" /> Shared points / {isResident ? "site summary" : "5 monitored"}</span></div>
+          <div className="section-heading"><div><span className="section-index">01</span><h2>Sample tank status</h2></div><span className="section-meta">SIMULATED / {isResident ? "site summary" : "5 monitored points"}</span></div>
           <section className="tank-grid">
             <TankCard label="Sump" reading={latest("SUMP")} className="sump-card" resident={isResident} />
             {blockIds.map((block) => <TankCard key={block} label={`Block ${block}`} reading={latest("OHT", block)} resident={isResident} />)}
@@ -212,7 +213,7 @@ function App() {
           </section>
         </>}
 
-        {activeTab === "tickets" && <><section className="ticket-toolbar" aria-label="Ticket filters"><label className="ticket-search"><Search size={14} /><input value={ticketSearch} onChange={(event) => setTicketSearch(event.target.value)} placeholder="Search ticket, block or flat" /></label><div className="ticket-filter-tabs" role="group" aria-label="Filter tickets">{(["ALL", "OPEN", "ASSIGNED", "RESOLVED", "CLOSED"] as const).map((filter) => <button key={filter} className={ticketFilter === filter ? "active" : ""} onClick={() => setTicketFilter(filter)}>{filter === "ALL" ? "All" : filter.toLowerCase()}</button>)}</div></section><section className="ticket-list">{visibleTickets.length === 0 ? <div className="empty-state"><span><TicketCheck size={22} /></span><h2>No active tickets</h2><p>{isResident ? "When you report a water issue, its progress will appear here." : "New complaints will appear here as they are submitted."}</p>{isResident && <button className="button button-dark" onClick={() => setShowComplaint(true)}><Plus size={16} /> Raise complaint</button>}</div> : visibleTickets.map((ticket) => <TicketRow key={ticket.ticketId} ticket={ticket} resident={isResident} onStatusChange={(status) => updateTicket(ticket.ticketId, { status, assignedStaff: status === "ASSIGNED" ? "maintenance-demo" : ticket.assignedStaff })} onRating={(rating) => updateTicket(ticket.ticketId, { residentFeedbackRating: rating })} onPhoto={(photoName) => updateTicket(ticket.ticketId, { photoPaths: [...ticket.photoPaths, photoName] })} onError={setActionError} />)}</section></>}
+        {(activeTab === "tickets" || activeTab === "history") && <><section className="ticket-toolbar" aria-label="Ticket filters"><label className="ticket-search"><Search size={14} /><input value={ticketSearch} onChange={(event) => setTicketSearch(event.target.value)} placeholder="Search ticket, block or flat" /></label><div className="ticket-filter-tabs" role="group" aria-label="Filter tickets">{ticketFilters.map((filter) => <button key={filter} className={ticketFilter === filter ? "active" : ""} onClick={() => setTicketFilter(filter)}>{filter === "ALL" ? "All" : filter.toLowerCase()}</button>)}</div></section><section className="ticket-list">{visibleTickets.length === 0 ? <div className="empty-state"><span><TicketCheck size={22} /></span><h2>{activeTab === "history" ? "No ticket history yet" : "No active tickets"}</h2><p>{activeTab === "history" ? "Tickets will appear here once they are resolved or closed." : isResident ? "When you report a water issue, its progress will appear here." : "New complaints will appear here as they are submitted."}</p>{isResident && activeTab === "tickets" && <button className="button button-dark" onClick={() => setShowComplaint(true)}><Plus size={16} /> Raise complaint</button>}</div> : visibleTickets.map((ticket) => <TicketRow key={ticket.ticketId} ticket={ticket} resident={isResident} onStatusChange={(status) => updateTicket(ticket.ticketId, { status, assignedStaff: status === "ASSIGNED" ? "maintenance-demo" : ticket.assignedStaff })} onRating={(rating) => updateTicket(ticket.ticketId, { residentFeedbackRating: rating })} onPhoto={(photoName) => updateTicket(ticket.ticketId, { photoPaths: [...ticket.photoPaths, photoName] })} onError={setActionError} />)}</section></>}
 
         <footer className="page-footer"><span>WATERWORKS / COMMUNITY INFRASTRUCTURE</span><span>200 HOMES <i /> 4 BLOCKS <i /> SHARED SYSTEM</span></footer>
       </div>
@@ -235,7 +236,7 @@ function TankCard({ label, reading, className = "", resident }: { label: string;
 function RiserCard({ block, reading }: { block: string; reading?: WaterReading }) {
   const rate = reading?.flowLpm;
   const alarm = rate !== undefined && rate > 100;
-  return <article className={`riser-card ${alarm ? "riser-alert" : ""}`}><div className="riser-head"><span className="riser-letter">{block}</span><span className={`riser-state ${alarm ? "state-alert" : ""}`}><i />{alarm ? "Check flow" : rate === undefined ? "No signal" : "Monitoring"}</span></div><div className="riser-number">{rate === undefined ? "--" : rate.toFixed(1)}<small> L/min</small></div><div className="riser-track"><span style={{ width: `${Math.min(100, rate === undefined ? 0 : rate)}%` }} /></div><div className="riser-foot"><span>External block riser</span><span>{reading ? "LIVE" : "OFFLINE"}</span></div></article>;
+  return <article className={`riser-card ${alarm ? "riser-alert" : ""}`}><div className="riser-head"><span className="riser-letter">{block}</span><span className={`riser-state ${alarm ? "state-alert" : ""}`}><i />{alarm ? "Simulated alert" : rate === undefined ? "No sample" : "Sample"}</span></div><div className="riser-number">{rate === undefined ? "--" : rate.toFixed(1)}<small> L/min</small></div><div className="riser-track"><span style={{ width: `${Math.min(100, rate === undefined ? 0 : rate)}%` }} /></div><div className="riser-foot"><span>External block riser</span><span>{reading ? "DEMO" : "NO SAMPLE"}</span></div></article>;
 }
 
 function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; scenario: Scenario | null }) {
@@ -253,11 +254,10 @@ function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; sc
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#edf3ef");
-    scene.fog = new THREE.Fog("#edf3ef", 18, 28);
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(36, mount.clientWidth / mount.clientHeight, 0.1, 100);
-    camera.position.set(13, 11, 15);
+    camera.position.set(18, 15, 21);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -270,9 +270,9 @@ function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; sc
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.target.set(1.5, 1.4, 0);
-    controls.minDistance = 12;
-    controls.maxDistance = 27;
+    controls.target.set(0, 1.4, 0);
+    controls.minDistance = 16;
+    controls.maxDistance = 34;
     controls.maxPolarAngle = Math.PI * 0.48;
 
     scene.add(new THREE.HemisphereLight("#ffffff", "#91a99b", 2.1));
@@ -287,15 +287,15 @@ function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; sc
     scene.add(sun);
 
     const ground = new THREE.Mesh(
-      new THREE.BoxGeometry(16, 0.18, 10),
+      new THREE.BoxGeometry(22, 0.18, 15),
       new THREE.MeshStandardMaterial({ color: "#dfe8e1", roughness: 0.95 }),
     );
-    ground.position.set(1, -0.12, 0);
+    ground.position.set(0, -0.12, 0);
     ground.receiveShadow = true;
     scene.add(ground);
 
-    const grid = new THREE.GridHelper(16, 16, "#bccbc1", "#cbd6ce");
-    grid.position.set(1, -0.02, 0);
+    const grid = new THREE.GridHelper(22, 22, "#bccbc1", "#cbd6ce");
+    grid.position.set(0, -0.02, 0);
     scene.add(grid);
 
     const makeBox = (width: number, height: number, depth: number, color: string, position: THREE.Vector3) => {
@@ -350,42 +350,86 @@ function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; sc
       return sprite;
     };
 
-    makeBox(2.4, 1.1, 1.7, "#c3d1c7", new THREE.Vector3(-5.6, 0.55, 1));
-    makeCylinder(0.8, 2.8, "#93b7a7", new THREE.Vector3(-5.6, 2.35, 1));
-    makeLabel("TANKER INLET", new THREE.Vector3(-5.6, 4.4, 1));
+    const pipeRadius = 0.075;
 
-    makeBox(2.7, 1.25, 2.1, "#728f82", new THREE.Vector3(-3.1, 0.62, 1));
-    const sumpWater = makeBox(2.25, 0.75, 1.65, "#71bea6", new THREE.Vector3(-3.1, 0.82, 1));
+    // Tanker truck and metered inlet.
+    makeBox(2.1, 0.7, 1.25, "#5e8da0", new THREE.Vector3(-9.0, 0.75, 0));
+    makeBox(0.95, 1.0, 1.15, "#83b2c1", new THREE.Vector3(-10.25, 0.9, 0));
+    makeBox(0.62, 0.38, 0.04, "#dce9e8", new THREE.Vector3(-10.25, 1.02, 0.59));
+    const tankerBody = makeCylinder(0.58, 2.7, "#c8d7d2", new THREE.Vector3(-7.35, 1.0, 0));
+    tankerBody.rotation.z = Math.PI / 2;
+    makeCylinder(0.12, 0.08, "#5c756d", new THREE.Vector3(-6.0, 0.75, 0));
+    [-10.0, -8.7, -6.5].forEach((x) => {
+      makeCylinder(0.28, 0.16, "#344b48", new THREE.Vector3(x, 0.25, 0.68));
+      makeCylinder(0.28, 0.16, "#344b48", new THREE.Vector3(x, 0.25, -0.68));
+    });
+    makeLabel("TANKER / INLET METER", new THREE.Vector3(-8.1, 2.1, 0));
+
+    // Open underground sump with visible water level.
+    makeBox(2.5, 0.12, 2.5, "#607c70", new THREE.Vector3(-4.65, 0.12, 0));
+    makeBox(2.5, 1.0, 0.14, "#829c8e", new THREE.Vector3(-4.65, 0.62, 1.18));
+    makeBox(2.5, 1.0, 0.14, "#829c8e", new THREE.Vector3(-4.65, 0.62, -1.18));
+    makeBox(0.14, 1.0, 2.22, "#829c8e", new THREE.Vector3(-5.83, 0.62, 0));
+    makeBox(0.14, 1.0, 2.22, "#829c8e", new THREE.Vector3(-3.47, 0.62, 0));
+    const sumpWater = makeBox(2.16, 0.58, 2.16, "#58aecd", new THREE.Vector3(-4.65, 0.47, 0));
     sumpWater.scale.y = 0.68;
-    makeLabel("GROUND SUMP", new THREE.Vector3(-3.1, 2.4, 1));
+    makeLabel("UNDERGROUND SUMP", new THREE.Vector3(-4.65, 1.75, 0));
+    makePipe(new THREE.Vector3(-6.0, 0.48, 0), new THREE.Vector3(-5.9, 0.48, 0), pipeRadius, "#d6a957");
 
-    makeCylinder(0.32, 1.1, "#5d7168", new THREE.Vector3(-1.2, 0.55, 0.5));
-    makeCylinder(0.32, 1.1, "#5d7168", new THREE.Vector3(-0.45, 0.55, 1.5));
-    makeLabel("TRANSFER PUMPS", new THREE.Vector3(-0.8, 1.85, 1));
+    // Pump station links storage to the shared block distribution main.
+    makeBox(1.8, 0.24, 1.55, "#82968c", new THREE.Vector3(-1.9, 0.12, 0));
+    [-2.35, -1.45].forEach((x) => {
+      const pump = makeCylinder(0.27, 0.76, "#6f8e80", new THREE.Vector3(x, 0.62, 0));
+      pump.rotation.z = Math.PI / 2;
+      makeCylinder(0.15, 0.13, "#b2c5ba", new THREE.Vector3(x + 0.42, 0.62, 0));
+    });
+    makeLabel("TRANSFER PUMPS", new THREE.Vector3(-1.9, 1.6, 0));
+    makePipe(new THREE.Vector3(-3.45, 0.45, 0), new THREE.Vector3(-2.8, 0.45, 0), pipeRadius);
+    makePipe(new THREE.Vector3(-1.05, 0.45, 0), new THREE.Vector3(8.35, 0.45, 0), pipeRadius);
 
-    const blockPositions: Record<string, THREE.Vector3> = { A: new THREE.Vector3(2.2, 0, -3.2), B: new THREE.Vector3(2.2, 0, -1.05), C: new THREE.Vector3(2.2, 0, 1.05), D: new THREE.Vector3(2.2, 0, 3.2) };
+    // Four apartment blocks with rooftop tanks and accessible external risers.
+    const blockPositions: Record<string, THREE.Vector3> = {
+      A: new THREE.Vector3(2.6, 0, -3.2),
+      B: new THREE.Vector3(6.6, 0, -3.2),
+      C: new THREE.Vector3(2.6, 0, 3.2),
+      D: new THREE.Vector3(6.6, 0, 3.2),
+    };
     blockIds.forEach((block) => {
       const base = blockPositions[block];
-      makeBox(1.35, 0.08, 1.35, "#d2ded6", new THREE.Vector3(base.x, 0.03, base.z));
+      makeBox(2.2, 3.15, 2.15, "#c2d1c8", new THREE.Vector3(base.x, 1.58, base.z));
+      makeBox(2.28, 0.12, 2.23, "#829c8e", new THREE.Vector3(base.x, 3.2, base.z));
+      for (let floor = 0; floor < 3; floor += 1) {
+        makeBox(0.42, 0.48, 0.035, "#e4eee8", new THREE.Vector3(base.x - 0.55, 0.62 + floor * 0.92, base.z + 1.09));
+        makeBox(0.42, 0.48, 0.035, "#e4eee8", new THREE.Vector3(base.x + 0.55, 0.62 + floor * 0.92, base.z + 1.09));
+      }
 
-      makeCylinder(0.72, 2.45, "#b8cec2", new THREE.Vector3(base.x, 1.22, base.z));
+      const tankBaseY = 3.34;
+      makeCylinder(0.57, 1.32, "#94b8a7", new THREE.Vector3(base.x + 0.35, tankBaseY + 0.66, base.z));
       const level = readingsRef.current.find((reading) => reading.deviceType === "OHT" && reading.block === block)?.levelPercent ?? 60;
-      const water = makeCylinder(0.64, 2.12 * level / 100, "#69b9a1", new THREE.Vector3(base.x, 0.18 + 2.12 * level / 100 * 0.5, base.z));
+      const waterLevel = level / 100;
+      const water = makeCylinder(0.49, 1.12, "#54b8d0", new THREE.Vector3(base.x + 0.35, tankBaseY + 1.12 * waterLevel * 0.5, base.z));
+      water.scale.y = waterLevel;
       water.name = `oht-water-${block}`;
       ohtRef.current[block] = water;
 
-      makePipe(new THREE.Vector3(base.x + 0.72, 1.2, base.z), new THREE.Vector3(base.x + 2.15, 1.2, base.z), 0.08);
-      const riser = makeCylinder(0.1, 2.0, "#7fa793", new THREE.Vector3(base.x + 2.15, 1.0, base.z));
+      const riserX = base.x - 1.22;
+      const riserZ = base.z + 0.65;
+      const riser = makeCylinder(0.085, 3.0, "#6d9d89", new THREE.Vector3(riserX, 1.58, riserZ));
       riser.name = `riser-${block}`;
       riserRef.current[block] = riser;
-
-      makeBox(1.2, 1.45, 1.1, "#9eafa5", new THREE.Vector3(base.x + 4.0, 0.72, base.z));
-      makeBox(0.6, 0.7, 0.03, "#d8e2dc", new THREE.Vector3(base.x + 4.0, 0.82, base.z + 0.565));
-      makeLabel(`BLOCK ${block}`, new THREE.Vector3(base.x + 4.0, 2.05, base.z), "#52665d");
+      makePipe(new THREE.Vector3(base.x - 1.22, 0.45, 0), new THREE.Vector3(riserX, 0.45, riserZ), pipeRadius);
+      makePipe(new THREE.Vector3(riserX, 3.08, riserZ), new THREE.Vector3(base.x + 0.35, 3.08, base.z), pipeRadius);
+      makeLabel(`BLOCK ${block} / OHT`, new THREE.Vector3(base.x, 5.35, base.z), "#52665d");
     });
 
-    makePipe(new THREE.Vector3(-5.0, 1.0, 1), new THREE.Vector3(-3.1, 1.0, 1));
-    makePipe(new THREE.Vector3(-1.75, 0.8, 1), new THREE.Vector3(1.48, 0.8, -3.2));
+    makePipe(new THREE.Vector3(-4.65, 0.45, 0), new THREE.Vector3(-2.8, 0.45, 0), pipeRadius);
+
+    // Edge gateway with antenna and status lights; radio/cloud are illustrative.
+    makeBox(0.9, 0.68, 0.38, "#607f72", new THREE.Vector3(-0.2, 0.62, 5.35));
+    makeBox(0.48, 0.15, 0.04, "#dbe9df", new THREE.Vector3(-0.2, 0.67, 5.56));
+    makeCylinder(0.035, 0.9, "#526b61", new THREE.Vector3(-0.2, 1.39, 5.35));
+    makeCylinder(0.06, 0.08, "#86bf74", new THREE.Vector3(0.13, 0.66, 5.59));
+    makeLabel("IOT EDGE GATEWAY", new THREE.Vector3(-0.2, 2.05, 5.35));
 
     const particles: THREE.Mesh[] = [];
     for (let index = 0; index < 18; index += 1) {
@@ -402,12 +446,12 @@ function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; sc
       const elapsed = clock.getElapsedTime();
       particles.forEach((particle) => {
         const progress = (particle.userData.offset + elapsed * 0.08) % 1;
-        particle.position.set(-5.0 + progress * 6.4, 0.9 + Math.sin(progress * Math.PI) * 0.12, 1);
+        const x = progress < 0.3 ? -4.65 + (progress / 0.3) * 1.85 : -2.8 + ((progress - 0.3) / 0.7) * 10.8;
+        particle.position.set(x, 0.55, 0);
       });
       Object.entries(riserRef.current).forEach(([block, riser]) => {
         const flow = readingsRef.current.find((reading) => reading.deviceType === "BLOCK_RISER" && reading.block === block)?.flowLpm ?? 0;
-        const scale = 0.8 + Math.min(flow / 100, 1.2) * 0.35;
-        riser.scale.setScalar(scale);
+        if (riser.material instanceof THREE.MeshStandardMaterial) riser.material.color.set(flow > 100 ? "#df856d" : "#6d9d89");
       });
       controls.update();
       renderer.render(scene, camera);
@@ -439,9 +483,9 @@ function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; sc
       if (reading.deviceType === "OHT" && reading.block) {
         const tank = ohtRef.current[reading.block];
         if (tank) {
-          const level = Math.max(12, reading.levelPercent ?? 60) / 100;
+          const level = Math.min(100, Math.max(0, reading.levelPercent ?? 60)) / 100;
           tank.scale.y = level;
-          tank.position.y = 0.18 + 2.12 * level * 0.5;
+          tank.position.y = 3.34 + 1.12 * level * 0.5;
         }
       }
     });
@@ -456,17 +500,20 @@ function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; sc
       alertRef.current = null;
     }
     if (!scenario) return;
-    const position = scenario.block ? blockIds.indexOf(scenario.block) : -1;
-    const z = [-3.2, -1.05, 1.05, 3.2][Math.max(position, 0)];
+    const blockPositions: Record<string, THREE.Vector3> = {
+      A: new THREE.Vector3(2.6, 0, -3.2), B: new THREE.Vector3(6.6, 0, -3.2),
+      C: new THREE.Vector3(2.6, 0, 3.2), D: new THREE.Vector3(6.6, 0, 3.2),
+    };
+    const blockPosition = scenario.block ? blockPositions[scenario.block] : null;
     const isBurst = scenario.type === "BURST";
     const isWaterFault = scenario.type === "LOW_SUMP" || scenario.type === "PUMP_FAILURE" || scenario.type === "TANKER_DELAY";
     const geometry = new THREE.TorusGeometry(isBurst ? 1.05 : 1.4, 0.08, 12, 48);
     const alarmColor = scenario.type === "SENSOR_OFFLINE" ? "#d8a23d" : isBurst ? "#e07d62" : "#d4a04a";
     const material = new THREE.MeshBasicMaterial({ color: alarmColor, transparent: true, opacity: 0.85 });
     const ring = new THREE.Mesh(geometry, material);
-    const ringX = isWaterFault ? (scenario.type === "LOW_SUMP" ? -3.1 : -0.8) : isBurst ? 4.35 : scenario.block ? 2.2 : 2.2;
-    const ringY = isWaterFault ? 2.35 : isBurst ? 1.0 : 3.7;
-    ring.position.set(ringX, ringY, isWaterFault ? 1 : z);
+    const ringX = isWaterFault ? (scenario.type === "LOW_SUMP" ? -4.65 : -1.9) : blockPosition?.x ?? 2.6;
+    const ringY = isWaterFault ? 1.6 : scenario.block ? 3.35 : 1.0;
+    ring.position.set(ringX, ringY, isWaterFault ? 0 : blockPosition?.z ?? 0);
     ring.rotation.x = Math.PI / 2;
     sceneRef.current.add(ring);
     alertRef.current = ring;
@@ -474,8 +521,8 @@ function Infrastructure3D({ readings, scenario }: { readings: WaterReading[]; sc
 
   return <section className="scene-section" aria-labelledby="scene-title">
     <div className="scene-heading">
-      <div><span className="section-index">01.5</span><h2 id="scene-title">3D infrastructure twin</h2><p>Drag to orbit · Scroll to zoom · Scenario alerts highlight the affected block</p></div>
-      <div className="scene-status"><span className="live-dot" /> LIVE SENSOR MODEL</div>
+      <div><span className="section-index">01.5</span><h2 id="scene-title">3D infrastructure twin</h2><p>Tanker inlet → underground sump → pumps → four block risers and rooftop tanks</p></div>
+      <div className="scene-status">POSTER SYSTEM / SIMULATED</div>
     </div>
     <div className="scene-canvas" ref={mountRef} />
   </section>;
@@ -517,14 +564,14 @@ function FlowDiagram({ readings }: { readings: WaterReading[] }) {
           <FlowNode compact icon={<ShieldCheck size={15} />} label="Flats supplied" value="No flat meters" detail="Privacy preserved" />
         </div>;
       })}</div>
-      <div className="flow-key"><span><i className="key-water" /> Water movement</span><span><i className="key-measure" /> Shared measurement point</span><span className="flow-demo-note"><span className="live-dot" /> Simulated demo readings update every 5 sec</span></div>
+      <div className="flow-key"><span><i className="key-water" /> Water movement</span><span><i className="key-measure" /> Shared measurement point</span><span className="flow-demo-note">SIMULATED READINGS · refresh every 5 sec</span></div>
     </div> : <div className="flow-canvas response-canvas">
       <div className="flow-chain response-chain">
         <FlowNode icon={<Gauge size={17} />} label="Shared sensors" value="10 monitoring points" detail="Flow + tank levels" />
         <FlowConnector />
         <FlowNode icon={<Activity size={17} />} label="ESP32 nodes" value="Local thresholds" detail="Burst / overflow" />
         <FlowConnector />
-        <FlowNode icon={<ArrowUpRight size={17} />} label="Secure uplink" value="Wi-Fi / HTTPS" detail="5-minute reports" />
+        <FlowNode icon={<ArrowUpRight size={17} />} label="Uplink" value="LoRa / GSM target" detail="Current firmware: Wi-Fi / HTTPS" />
         <FlowConnector />
         <FlowNode icon={<CircleAlert size={17} />} label="Detection rules" value="Compare shared totals" detail="Loss / level alerts" />
       </div>
@@ -545,13 +592,13 @@ function SolutionSpotlight({ scenario, ticket, drillRunning, onRunScenario, onSt
   return <section className="solution-spotlight" aria-labelledby="solution-title">
     <div className="solution-main">
       <div className="solution-copy">
-        <div className="solution-kicker"><span className="solution-live"><i /> LIVE DEMO</span><span>THE SOLUTION</span></div>
+        <div className="solution-kicker"><span className="solution-live"><i /> SIMULATED DEMO</span><span>THE SOLUTION</span></div>
         <h2 id="solution-title">Catch the leak at the riser.<br />Get the right person moving.</h2>
         <p>Shared sensors spot abnormal flow or tank levels, create a timed service ticket, and keep residents in the loop. No meters inside flats.</p>
         <div className="solution-proof"><span><b>4</b> block risers</span><span><b>5 min</b> routine readings</span><span><b>&lt;15 min</b> alert target</span></div>
       </div>
       <div className="scenario-console fault-console">
-        <div className="scenario-console-head"><span>RUN A LIVE FAULT DRILL</span><span className="demo-chip">SIMULATED</span></div>
+        <div className="scenario-console-head"><span>RUN A SIMULATED FAULT DRILL</span><span className="demo-chip">SIMULATED</span></div>
         <div className="fault-grid">
           <button className="fault-button burst-button" onClick={() => onRunScenario("BURST")}><Zap size={14} /><span><b>Riser burst</b><small>126 L/min</small></span></button>
           <button className="fault-button overflow-button" onClick={() => onRunScenario("OVERFLOW")}><Waves size={14} /><span><b>OHT overflow</b><small>99% level</small></span></button>

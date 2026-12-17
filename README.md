@@ -19,9 +19,17 @@ npm install
 npm run dev
 ```
 
-The portal opens immediately with sample tank readings and tickets. Use **Preview as** in the sidebar to switch between the maintenance, resident, and supervisor views. Ticket changes persist in this browser's local storage; sample sensor readings are illustrative, not live telemetry. The root install builds only the app and does not install or require Firebase.
+The portal opens immediately with sample tank readings and tickets. Use **Preview as** in the sidebar to switch between the maintenance, resident, and supervisor views. Ticket changes persist in this browser's local storage; sensor readings animate as a visual simulation, not live telemetry. No ticket is generated on a timer. The root install builds only the app and does not install or require Firebase.
 
-The Firebase backend, Firestore rules, and firmware are separate optional deployment components. To compile the backend, run `npm install && npm run build` from `backend/`. To connect real hardware and accounts, replace the frontend's local data adapter with an authenticated service before deployment.
+## Poster framework and current implementation
+
+The prototype presents the poster's privacy-first workflow: measure tanker inflow, sump and overhead tank levels, and shared external risers; compare readings for a water-balance estimate; then route a simulated fault to a maintenance ticket. The dashboard intentionally collects no individual-flat water telemetry.
+
+This is not yet a deployed monitoring system. The app uses sample readings and browser-local demo tickets, and does not receive Firebase data or send staff alerts. The ESP32 firmware currently posts directly over Wi-Fi/HTTPS; it is not integrated with the poster's LoRa/GSM IoT edge gateway. The Firebase backend contains ingestion, leak/overflow detection, ticket, and notification functions, but they require cloud setup and are not connected to the prototype UI. Displayed readings, savings, payback, alerts, and scenario drills must not be treated as operational measurements or guarantees.
+
+To move toward deployment, select and validate compatible meters, level sensors, ESP32 nodes, and a LoRa/GSM gateway; implement and bench-test the gateway transport; deploy and configure Firebase, Firestore rules, device keys, and alert credentials; then replace the browser-local frontend adapter with authenticated Firestore/API reads and writes. Calibrate all sensors and verify alert delivery and water-balance calculations on site before operational use. Do not commit credentials or firmware secrets.
+
+The Firebase backend, Firestore rules, and firmware are separate deployment components. To compile the backend, run `npm install && npm run build` from `backend/`.
 
 ## Firmware provisioning
 
