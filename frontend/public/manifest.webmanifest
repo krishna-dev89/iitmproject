@@ -1,0 +1,13 @@
+{
+  "name": "Waterworks Community Operations",
+  "short_name": "Waterworks",
+  "description": "Privacy-first shared water monitoring and complaint operations for apartment complexes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f2f5f2",
+  "theme_color": "#18342c",
+  "orientation": "any",
+  "icons": [
+    { "src": "/waterworks-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

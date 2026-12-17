@@ -1,0 +1,10 @@
+{
+  "name": "apartment-water-monitoring",
+  "private": true,
+  "workspaces": ["frontend"],
+  "scripts": {
+    "build": "npm run build --workspace frontend",
+    "dev": "npm run dev --workspace frontend",
+    "typecheck": "npm run typecheck --workspace frontend"
+  }
+}

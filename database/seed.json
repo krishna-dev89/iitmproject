@@ -1,0 +1,20 @@
+{
+  "settings/site": {
+    "tankerCostInr": 0,
+    "litersPerTanker": 12000,
+    "baselineDailyTankers": 0,
+    "tankCapacitiesLiters": {
+      "sump-01": 0,
+      "oht-A": 0,
+      "oht-B": 0,
+      "oht-C": 0,
+      "oht-D": 0
+    },
+    "cumulativeSavingsInr": 0,
+    "hardwareBudgetInr": 300000
+  },
+  "settings/notifications": {
+    "supervisorPhones": []
+  },
+  "note": "Template only: load with an admin script after replacing zero values using verified site records. User accounts and device secrets are intentionally excluded."
+}

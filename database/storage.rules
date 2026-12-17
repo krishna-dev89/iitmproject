@@ -1,0 +1,15 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function staff() {
+      return signedIn() && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['MAINTENANCE', 'SUPERVISOR'];
+    }
+    match /ticket-evidence/{ticketId}/{fileName} {
+      allow read: if staff();
+      allow write: if staff() && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if staff();
+    }
+  }
+}

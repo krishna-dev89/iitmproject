@@ -1,0 +1,17 @@
+{
+  "currency": "INR",
+  "site": { "flats": 200, "blocks": 4, "sharedMonitoringPoints": 10 },
+  "planningCeilingInr": 300000,
+  "allowances": [
+    { "item": "Pulse-output shared water meters", "quantity": 5, "unitAllowanceInr": 13000, "subtotalInr": 65000 },
+    { "item": "Ultrasonic level sensors for sump and OHTs", "quantity": 5, "unitAllowanceInr": 7000, "subtotalInr": 35000 },
+    { "item": "ESP32 nodes, interface boards, and calibration", "quantity": 10, "unitAllowanceInr": 1500, "subtotalInr": 15000 },
+    { "item": "Weather-resistant enclosures, power, surge protection, cabling", "quantity": 10, "unitAllowanceInr": 2500, "subtotalInr": 25000 },
+    { "item": "Shared network coverage / gateway allowance", "quantity": 1, "unitAllowanceInr": 20000, "subtotalInr": 20000 },
+    { "item": "Plumbing, electrical work, installation, and commissioning", "quantity": 1, "unitAllowanceInr": 60000, "subtotalInr": 60000 },
+    { "item": "First-year data, SMS, and cloud allowance", "quantity": 1, "unitAllowanceInr": 15000, "subtotalInr": 15000 },
+    { "item": "Tax, replacement parts, and contingency reserve", "quantity": 1, "unitAllowanceInr": 65000, "subtotalInr": 65000 }
+  ],
+  "totalAllowanceInr": 300000,
+  "procurementGate": "Obtain written site-specific quotes and confirm meter compatibility before purchase. If the total exceeds the ceiling, re-scope or use existing network infrastructure; do not omit isolation, enclosure, or safe installation. Allowances are planning targets, not market quotes."
+}

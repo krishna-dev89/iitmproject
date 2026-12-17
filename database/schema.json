@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Apartment water monitoring Firestore document contracts",
+  "collections": {
+    "water_readings": {
+      "description": "Append-only shared-meter readings; no in-flat meter identifiers or telemetry.",
+      "fields": {
+        "deviceId": "string", "deviceType": "TANKER_INLET | SUMP | BLOCK_RISER | OHT",
+        "block": "optional A | B | C | D", "timestamp": "epoch milliseconds",
+        "receivedAt": "Firestore Timestamp", "sequence": "integer",
+        "flowLpm": "optional non-negative number", "cumulativeLiters": "optional non-negative number",
+        "levelPercent": "optional 0..100 number", "distanceMm": "optional non-negative number",
+        "event": "optional OVERFLOW | BURST", "source": "device"
+      }
+    },
+    "water_balance_daily": {
+      "fields": {
+        "date": "YYYY-MM-DD", "inflowLiters": "number", "storedLiters": "number",
+        "distributedLiters": "number", "estimatedLossLiters": "number",
+        "leakageRatePercent": "number", "tankerEquivalent": "number", "tankersAvoided": "number", "costSavedInr": "number",
+        "hardwareBudgetInr": "300000", "paybackProgressPercent": "0..100", "calculatedAt": "Firestore Timestamp"
+      }
+    },
+    "alerts": {
+      "fields": {
+        "alertId": "string", "type": "OVERFLOW | BURST | NOCTURNAL_LEAK | LOW_LEVEL | TICKET_SLA_BREACH",
+        "deviceId": "optional string", "ticketId": "optional string", "message": "string",
+        "status": "OPEN | ACKNOWLEDGED | RESOLVED", "priority": "HIGH | NORMAL",
+        "createdAt": "Firestore Timestamp", "resolutionDeadline": "optional Firestore Timestamp"
+      }
+    },
+    "tickets": {
+      "fields": {
+        "ticketId": "string", "source": "RESIDENT | SYSTEM_ALERT", "residentUid": "optional uid",
+        "flatNo": "optional string", "block": "optional A | B | C | D",
+        "issueType": "DRIPPING_TAP | LOW_PRESSURE | LEAK | OTHER",
+        "description": "string", "status": "OPEN | ASSIGNED | RESOLVED | CLOSED",
+        "priority": "NORMAL | HIGH", "assignedStaff": "optional uid", "createdAt": "Firestore Timestamp",
+        "updatedAt": "Firestore Timestamp", "SLA_deadline": "Firestore Timestamp",
+        "residentFeedbackRating": "optional integer 1..5", "photoPaths": "staff-only Storage object paths[]"
+      }
+    },
+    "users": { "fields": { "role": "RESIDENT | MAINTENANCE | SUPERVISOR", "block": "optional A | B | C | D", "flatNo": "optional string", "fcmToken": "optional string" } },
+    "settings": { "documents": { "site": "tankerCostInr, litersPerTanker, baselineDailyTankers, tankCapacitiesLiters, cumulativeSavingsInr", "notifications": "supervisorPhones" } }
+  }
+}

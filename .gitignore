@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.tsbuildinfo
+frontend/.env.local
+firmware/secrets.h
+backend/lib/
+.firebase/
+.env

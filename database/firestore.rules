@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function role() { return signedIn() ? userDoc().data.role : null; }
+    function staff() { return role() in ['MAINTENANCE', 'SUPERVISOR']; }
+    function resident() { return role() == 'RESIDENT'; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || staff());
+      allow create, delete: if false;
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmToken']);
+    }
+    match /water_readings/{id} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /water_balance_daily/{date} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /alerts/{id} {
+      allow read: if staff();
+      allow update: if staff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acknowledgedAt']);
+      allow create, delete: if false;
+    }
+    match /tickets/{id} {
+      allow read: if staff() || (resident() && resource.data.residentUid == request.auth.uid);
+      allow create, delete: if false;
+      allow update: if (staff() && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'assignedStaff', 'updatedAt', 'photoPaths', 'escalatedAt'])
+          && request.resource.data.status in ['OPEN', 'ASSIGNED', 'RESOLVED', 'CLOSED'])
+        || (resident() && resource.data.residentUid == request.auth.uid
+          && resource.data.status == 'RESOLVED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['residentFeedbackRating', 'updatedAt'])
+          && request.resource.data.residentFeedbackRating is int
+          && request.resource.data.residentFeedbackRating >= 1
+          && request.resource.data.residentFeedbackRating <= 5);
+    }
+    match /settings/{id} { allow read, write: if false; }
+  }
+}
